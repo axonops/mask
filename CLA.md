@@ -144,7 +144,7 @@ you open a pull request against any AxonOps open-source repository.
 
    > I have read the CLA Document and I hereby sign the CLA
 
-4. Your signature is recorded in `signatures/cla/cla.json` with your
+4. Your signature is recorded in `signatures/version1/cla.json` with your
    GitHub username, the pull request reference, and a timestamp.
 5. The human-readable list of everyone who has signed lives at
    [`CONTRIBUTORS.md`](./CONTRIBUTORS.md) and is regenerated

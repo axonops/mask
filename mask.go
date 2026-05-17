@@ -412,7 +412,14 @@ func (m *Masker) DescribeAll() []RuleInfo {
 var defaultMasker = &Masker{}
 
 // Apply masks value using the named rule from the package-level registry.
-// See [Masker.Apply] for semantics.
+//
+// If rule is not registered, Apply returns [FullRedactMarker] — never the
+// original value. Individual built-in rules fall back to a same-length mask
+// when they cannot parse their input; the original value is never echoed
+// from a known rule on parse failure. Apply never returns an error.
+//
+// Apply is safe for concurrent use after registration completes. See
+// [Masker.Apply] for the full thread-safety contract.
 //
 // Example: mask.Apply("email_address", "alice@example.com") → "a****@example.com".
 func Apply(rule, value string) string {

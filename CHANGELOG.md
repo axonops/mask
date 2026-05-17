@@ -74,5 +74,6 @@ Initial public release.
 - **CI/CD.** Format check, vet, lint, unit and BDD tests, coverage, module tidy, security scan, cross-platform builds (`linux/amd64`, `darwin/arm64`, `windows/amd64`), and a CI-only release workflow — no local tagging permitted.
 - `CONTRIBUTING.md`, `SECURITY.md`, `LICENSE` (Apache 2.0).
 
-[Unreleased]: https://github.com/axonops/mask/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/axonops/mask/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/axonops/mask/releases/tag/v1.0.1
 [1.0.0]: https://github.com/axonops/mask/releases/tag/v1.0.0

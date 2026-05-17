@@ -2,7 +2,7 @@
 
 <sub>← [Back to README](../README.md) · **Rule Catalogue** · [Extending](./extending.md)</sub>
 
-Full catalogue of the built-in rules registered with every `*Masker` out of the box — currently 60+ across seven categories. Every rule is fail-closed and honours the configured mask character (`SetMaskChar` / `WithMaskChar`). Use `mask.Rules()` to list every registered name and `mask.Describe(name)` to retrieve a rule's category, jurisdiction, and description at runtime.
+Full catalogue of the built-in rules registered with every `*Masker` out of the box — currently 68 across seven categories. Every rule is fail-closed and honours the configured mask character (`SetMaskChar` / `WithMaskChar`). Use `mask.Rules()` to list every registered name and `mask.Describe(name)` to retrieve a rule's category, jurisdiction, and description at runtime.
 
 ## Table of contents
 
