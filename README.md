@@ -10,7 +10,7 @@
   [![Go Reference](https://pkg.go.dev/badge/github.com/axonops/mask.svg)](https://pkg.go.dev/github.com/axonops/mask)
   [![Go Report Card](https://goreportcard.com/badge/github.com/axonops/mask)](https://goreportcard.com/report/github.com/axonops/mask)
   [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](./LICENSE)
-  ![Status](https://img.shields.io/badge/status-stable%20v1.0.1-brightgreen)
+  [![Release](https://img.shields.io/github/v/release/axonops/mask?label=release&color=brightgreen)](https://github.com/axonops/mask/releases/latest)
 
   [🚀 Quick Start](#-quick-start) | [✨ Features](#-key-features) | [📚 Built-in Rules](#-built-in-rules) | [🛠 Primitives](#-utility-primitives) | [📖 Docs](./docs/) | [📡 API Reference](https://pkg.go.dev/github.com/axonops/mask)
 </div>
@@ -34,6 +34,7 @@
 - [📖 API Reference](#-api-reference)
 - [🤖 For AI Assistants](#-for-ai-assistants)
 - [🤝 Contributing](#-contributing)
+- [💬 Support](#-support)
 - [🔐 Security](#-security)
 - [📄 Licence](#-licence)
 
@@ -67,7 +68,7 @@ mask.Apply("iban",             "GB82WEST12345698765432") // "GB82**************5
 mask.Apply("no_such_rule",     "anything")            // "[REDACTED]"   ← fail closed
 ```
 
-> **60+ built-in rules across seven categories, covering identifiers in more than a dozen jurisdictions.** PCI DSS display modes for PANs. HIPAA pseudonymisation caveats for clinical identifiers. GDPR Art. 4(5) salted hashing for user IDs. Every regulation-aware rule is documented next to the code that delivers it — no spelunking required.
+> **68 built-in rules across seven categories, covering identifiers in more than a dozen jurisdictions.** PCI DSS display modes for PANs. HIPAA pseudonymisation caveats for clinical identifiers. GDPR Art. 4(5) salted hashing for user IDs. Every regulation-aware rule is documented next to the code that delivers it — no spelunking required.
 
 ---
 
@@ -77,7 +78,7 @@ mask.Apply("no_such_rule",     "anything")            // "[REDACTED]"   ← fail
 
 | Feature | Description | Docs |
 |---|---|---|
-| 📋 Rich built-in rule catalogue | 60+ rules across identity, financial, health, technology, telecom, and country-specific categories | [Built-in Rules](#-built-in-rules) |
+| 📋 Rich built-in rule catalogue | 68 rules across identity, financial, health, technology, telecom, and country-specific categories | [Built-in Rules](#-built-in-rules) |
 | 🧩 Composable primitives | `KeepFirstN`, `KeepLastN`, `KeepFirstLast`, `DeterministicHash`, `ReplaceRegex`, `ReducePrecision`, and more — every primitive is exposed both as a direct-call helper and as a factory `RuleFunc` | [Primitives](#-utility-primitives) |
 | 🌍 Unicode correct | Rune-aware masking for international names, addresses, and free-text content | [Unicode correctness](#unicode-correctness) |
 | 🛡 Fail closed | Unknown rule returns `[REDACTED]`; malformed input returns a same-length mask; the original value is never echoed | [Fail Closed](#-fail-closed) |
@@ -102,7 +103,7 @@ Every Go project starts with a one-line regex and a TODO. Three outages and an a
 |---|---|---|---|---|
 | Ad-hoc `strings.Replace` | No | N/A | No | No — original leaks through |
 | Hand-rolled regex | Partial — author-dependent | Partial | No | No — non-match returns original |
-| **`github.com/axonops/mask`** | **Yes** — 60+ format-specific rules | **Yes** — rune-aware by default | **Yes** — identity, financial, health, tech, telecom, country-specific | **Yes** — unknown rule ⇒ `[REDACTED]`, malformed input ⇒ same-length mask |
+| **`github.com/axonops/mask`** | **Yes** — 68 format-specific rules | **Yes** — rune-aware by default | **Yes** — identity, financial, health, tech, telecom, country-specific | **Yes** — unknown rule ⇒ `[REDACTED]`, malformed input ⇒ same-length mask |
 
 </div>
 
@@ -150,6 +151,8 @@ func init() {
 
 // mask.Apply("employee_id", "EMP-ACME-12345") → "EMP-ACME-*****"
 ```
+
+> `Register` returns an `error` when the name fails the `^[a-z][a-z0-9_]*$` pattern, when the `RuleFunc` is nil, or when the name is already registered. All three wrap `mask.ErrInvalidRule`. Safe to discard during `init()` if you know none apply; capture it in production code to surface registration bugs early.
 
 ### Redacting an ad-hoc format with regex
 
@@ -213,7 +216,7 @@ For the full catalogue, see [Built-in Rules](#-built-in-rules) or call `mask.Rul
 
 ## 📚 Built-in Rules
 
-**60+ rules registered out of the box** across seven categories. Every rule is fail-closed, honours the configured mask character, and has a concrete `input → output` example in its godoc.
+**68 rules registered out of the box** across seven categories. Every rule is fail-closed, honours the configured mask character, and has a concrete `input → output` example in its godoc.
 
 | Category | Examples |
 |---|---|
@@ -240,7 +243,7 @@ for _, name := range mask.Rules() {
 
 ## 🛠 Utility Primitives
 
-Every primitive is exposed twice — as a Go helper (call it directly inside a custom `RuleFunc`) and as a factory (pass it to `Register`). Three the quick ones:
+Every primitive is exposed twice — as a Go helper (call it directly inside a custom `RuleFunc`) and as a factory (pass it to `Register`). The three quickest:
 
 ```go
 mask.KeepFirstN("Sensitive", 4, '*')          // "Sens*****"
@@ -397,6 +400,12 @@ Before opening your first pull request:
 - Sign the [Contributor License Agreement](./CLA.md) (one-time, done via a PR comment; the CLA Assistant bot walks you through it). The current list of signatories is maintained at [`CONTRIBUTORS.md`](./CONTRIBUTORS.md).
 - Configure signed commits locally (GPG or SSH — see [§ Signing your commits](./CONTRIBUTING.md#signing-your-commits)). `main` requires signed commits and will reject unsigned merges.
 - Read the [Code of Conduct](./CODE_OF_CONDUCT.md).
+
+## 💬 Support
+
+- **Questions, ideas, show-and-tell:** [GitHub Discussions](https://github.com/axonops/mask/discussions).
+- **Bug reports / feature requests:** [open an issue](https://github.com/axonops/mask/issues/new/choose).
+- **Security:** see [SECURITY.md](./SECURITY.md) — vulnerabilities are reported privately, not via the public issue tracker.
 
 ## 🔐 Security
 

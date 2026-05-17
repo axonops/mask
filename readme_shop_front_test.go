@@ -68,6 +68,7 @@ var requiredShopFrontSections = []string{
 	"Configuration",
 	"For AI Assistants",
 	"Contributing",
+	"Support",
 	"Security",
 	"Licence",
 }
@@ -112,13 +113,16 @@ func TestReadme_ShopFrontStructure(t *testing.T) {
 
 // expectedBadgeURLFragments are the five URL fragments listed in
 // Requirement 2.4 — verified by substring match on the raw markdown,
-// no network required.
+// no network required. The release badge dynamically tracks the
+// most recent published tag via shields.io/github/v/release, so it
+// doesn't drift on every release like the previous hard-coded
+// status-stable badge did.
 var expectedBadgeURLFragments = []string{
 	"github.com/axonops/mask/actions/workflows/ci.yml",
 	"pkg.go.dev/badge/github.com/axonops/mask",
 	"goreportcard.com/badge/github.com/axonops/mask",
 	"License-Apache",
-	"status-stable",
+	"img.shields.io/github/v/release/axonops/mask",
 }
 
 // TestReadme_BadgeMarkdownReferencesExpectedURLs asserts the README

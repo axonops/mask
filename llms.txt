@@ -1,6 +1,6 @@
 # mask
 
-> `github.com/axonops/mask` is a pure-function string-masking library for Go. It redacts PII, PCI, and PHI in strings before they reach logs, dashboards, or persistent storage. Composable primitives (`KeepFirstN`, `DeterministicHash`, `SameLengthMask`, …) are wrapped by 60+ built-in domain rules (`email_address`, `payment_card_pan`, `us_ssn`, `ipv4_address`, `uuid`, `medical_record_number`, …). Zero runtime dependencies — stdlib only. Every rule is fail-closed: unknown rule names return `[REDACTED]` and malformed input returns a same-length mask. The API never returns an error from `Apply`. Call `mask.Rules()` at runtime for the live count.
+> `github.com/axonops/mask` is a pure-function string-masking library for Go. It redacts PII, PCI, and PHI in strings before they reach logs, dashboards, or persistent storage. Composable primitives (`KeepFirstN`, `DeterministicHash`, `SameLengthMask`, …) are wrapped by 68 built-in domain rules (`email_address`, `payment_card_pan`, `us_ssn`, `ipv4_address`, `uuid`, `medical_record_number`, …). Zero runtime dependencies — stdlib only. Every rule is fail-closed: unknown rule names return `[REDACTED]` and malformed input returns a same-length mask. The API never returns an error from `Apply`. Call `mask.Rules()` at runtime to enumerate the full set.
 
 ## Core concepts
 
@@ -116,7 +116,7 @@ _ = mask.Register("user_id", mask.DeterministicHashFunc(
 
 Full catalogue: runtime via `mask.Rules()` and `mask.Describe(name)`; static references in [docs/rules.md](./docs/rules.md).
 
-60+ built-in rules across seven groupings. Rules within each group below are listed alphabetically. For the live set call `mask.Rules()` and `mask.Describe(name)` at runtime.
+68 built-in rules across seven groupings. Rules within each group below are listed alphabetically. For the live set call `mask.Rules()` and `mask.Describe(name)` at runtime.
 
 - **Utility primitives**: `deterministic_hash`, `full_redact`, `nullify`, `same_length_mask`.
 - **Identity — global**: `date_of_birth`, `driver_license_number`, `email_address`, `family_name`, `generic_national_id`, `given_name`, `passport_number`, `person_name`, `street_address`, `tax_identifier`, `username`.
@@ -135,6 +135,7 @@ Full catalogue: runtime via `mask.Rules()` and `mask.Describe(name)`; static ref
 - **Confusing `full_redact` and `same_length_mask`.** `full_redact` returns the constant `[REDACTED]` (length not preserved). `same_length_mask` returns a string of mask characters the same length as the input. Pick based on whether length leakage is acceptable.
 - **Treating `deterministic_hash` as anonymisation.** It is pseudonymisation — reversible given the input space. Always configure `WithKeyedSalt(salt, version)` for production; the default unsalted form is for development only.
 - **Passing encoded userinfo through `url` when you mean `url_credentials`.** `url` masks paths, queries, fragments, and redacts userinfo defensively; `url_credentials` only redacts userinfo and preserves the rest. Use the rule that matches the semantic of your field.
+- **Assuming `url` always returns a masked string.** When the input has no sensitive subcomponents (no userinfo, no path beyond `/`, no query, no fragment), `url` returns the input unchanged — `mask.Apply("url", "https://example.com")` is `https://example.com`. This is the only rule that breaks the "always masks something" pattern; it was a deliberate v1.0.2 decision (#88) because the previous fail-closed branch lost the scheme and host. Malformed inputs still fail closed.
 
 ## Further reading
 

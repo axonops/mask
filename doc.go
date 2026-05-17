@@ -42,9 +42,12 @@
 // library predictable and safe by default.
 //
 // Primitives and domain rules are separate layers. Generic building blocks
-// such as [KeepFirstN], [SameLengthMask] and [DeterministicHash] are exposed
-// both as registered rules and as Go helper functions; domain rules such as
-// payment_card_pan, email_address and us_ssn are thin wrappers over the
+// are exposed as Go helper functions ([KeepFirstN], [KeepLastN],
+// [KeepFirstLast], [SameLengthMask], [DeterministicHash], [FullRedact],
+// [Nullify], [PreserveDelimiters], [ReducePrecision]). Four of them
+// ([FullRedact], [Nullify], [SameLengthMask], [DeterministicHash]) are also
+// registered as named rules and reachable through [Apply]. Domain rules such
+// as payment_card_pan, email_address and us_ssn are thin wrappers over the
 // primitives with format-aware parsing.
 //
 // Rule names are lowercase snake_case. Country-specific identifiers are
