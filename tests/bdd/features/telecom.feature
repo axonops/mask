@@ -59,6 +59,24 @@ Feature: Telecom and location masking rules
     When I apply "phone_number" to "+441234567890"
     Then the result is "*************"
 
+  Scenario Outline: phone_number accepts bodies starting with a separator
+    # splitPlusPrefix and split00Prefix consume exactly the first
+    # boundary separator after the country code; real-world inputs
+    # with extra whitespace or dash-with-spaces leave the rest of
+    # that separator run at the start of the body. Relaxed in #87.
+    Given a fresh masker
+    When I apply "phone_number" to "<input>"
+    Then the result is "<expected>"
+
+    Examples:
+      | input              | expected            |
+      | +44  7911 123456   | +44  **** **3456    |
+      | +1 - 800 555 0199  | +1 - *** *** 0199   |
+      | +44 - 7911 123456  | +44 - **** **3456   |
+      | 0044 - 7911 123456 | 0044 - **** **3456  |
+      | -(555) 123-4567    | -(***) ***-4567     |
+      | +44 7911 123456    | +44 **** **3456     |
+
   Scenario Outline: mobile_phone_number is an alias of phone_number
     Given a fresh masker
     When I apply "mobile_phone_number" to "<input>"

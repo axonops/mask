@@ -110,11 +110,17 @@ func isTelecomSeparator(r rune) bool {
 //	+1-800-555-0199    → +1-***-***-0199
 //	0044 7911 123456   → 0044 **** **3456
 //	001-212-555-0100   → 001-***-***-0100
+//	+44  7911 123456   → +44  **** **3456  (double space, #87)
+//	+1 - 800 555 0199  → +1 - *** *** 0199  (dash with spaces, #87)
 //
 // `00<CC>` recognition is shape-based, not semantic: the parser does
 // not validate the country code against an ITU-T table. Inputs
 // starting with a single domestic `0` (e.g. `07911 123456`) fall
 // through unchanged and are treated as having no country-code prefix.
+// Body separators may stack — the prefix parser consumes only the
+// first boundary separator after the country code, so extra
+// whitespace and dash-with-spaces shapes pass through to the body.
+// The trailing-separator guard in [isTelecomBody] remains active.
 //
 // The rule accepts `mobile_phone_number` as an alias — the spec
 // notes "prefer one international abstraction unless business rules
@@ -235,16 +241,15 @@ func split00Prefix(v string) (string, string, bool) {
 // isTelecomBody reports whether body consists only of ASCII digits
 // and telecom separators. The last rune must NOT be a separator —
 // trailing spaces / hyphens / dots would otherwise echo unmasked.
-// The first rune is allowed to be `(` (US-format wrap character,
-// matches the spec example `(555) 123-4567`); any other leading
-// separator fails closed.
+// Leading separators are permitted (the prefix parser consumes only
+// the first boundary separator, so real-world inputs with extra
+// whitespace `+44  7911 123456` or dash-with-spaces `+1 - 800 555
+// 0199` pass the rest of that separator run into the body). Each
+// separator in the body is emitted verbatim by the downstream
+// mask walker. Loosened in #87.
 func isTelecomBody(body string) bool {
 	if body == "" {
 		return true
-	}
-	first := body[0]
-	if isTelecomSeparator(rune(first)) && first != '(' {
-		return false
 	}
 	if isTelecomSeparator(rune(body[len(body)-1])) {
 		return false
@@ -608,7 +613,7 @@ func registerTelecomRules(m *Masker) {
 	m.mustRegisterBuiltin("phone_number", phone,
 		RuleInfo{
 			Name: "phone_number", Category: "telecom", Jurisdiction: "global",
-			Description: "Preserves a leading +NN country code or 00NN international access prefix (if present) and the last 4 digits; masks middle digits while preserving structural separators. The 00 prefix is kept verbatim, not rewritten to +. Inputs with a single domestic leading 0 (e.g. 07911 123456) are treated as having no country-code prefix. The 00 parser accepts compact form (00CC<digits> with no separator); the + parser requires a separator after the country code. Example: +44 7911 123456 → +44 **** **3456; 0044 7911 123456 → 0044 **** **3456.",
+			Description: "Preserves a leading +NN country code or 00NN international access prefix (if present) and the last 4 digits; masks middle digits while preserving structural separators. The 00 prefix is kept verbatim, not rewritten to +. Inputs with a single domestic leading 0 (e.g. 07911 123456) are treated as having no country-code prefix. The 00 parser accepts compact form (00CC<digits> with no separator); the + parser requires a separator after the country code. Bodies may begin with a separator run — `+44  7911 123456` (double space) and `+1 - 800 555 0199` (dash-with-spaces) are accepted. Trailing separators still fail closed. Example: +44 7911 123456 → +44 **** **3456; 0044 7911 123456 → 0044 **** **3456.",
 		})
 	m.mustRegisterBuiltin("mobile_phone_number", phone,
 		RuleInfo{

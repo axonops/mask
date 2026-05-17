@@ -47,13 +47,76 @@ func TestApply_PhoneNumber(t *testing.T) {
 		{"four digit country code fails closed", "+1234 567 8901", "**************"},
 		{"trailing space fails closed", "+44 7911 123456 ", "****************"},
 		{"trailing hyphen fails closed", "(555) 123-4567-", "***************"},
-		{"leading hyphen fails closed", "-(555) 123-4567", "***************"},
+		// Leading hyphen accepted since #87 — body may start with a
+		// separator; trailing-separator guard still rejects the
+		// trailing case above.
+		{"leading hyphen now accepted", "-(555) 123-4567", "-(***) ***-4567"},
 		{"bare country code fails closed", "+44", "***"},
 		{"double plus fails closed", "++44 7911", "*********"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			assert.Equal(t, tc.want, m.Apply("phone_number", tc.in))
+		})
+	}
+}
+
+// TestApply_PhoneNumber_LooseBodySeparators pins acceptance of
+// phone-number bodies whose first rune is a separator. Both
+// `splitPlusPrefix` and `split00Prefix` consume exactly the first
+// boundary separator, so real-world inputs with extra whitespace
+// or surrounding-dash spacing pass the rest of the separator run
+// into the body. Added in #87.
+func TestApply_PhoneNumber_LooseBodySeparators(t *testing.T) {
+	t.Parallel()
+	m := mask.New()
+	cases := []struct{ name, in, want string }{
+		// Acceptance criteria — positive shapes.
+		{"plus_cc_double_space", "+44  7911 123456", "+44  **** **3456"},
+		{"plus_cc_space_dash_space_us", "+1 - 800 555 0199", "+1 - *** *** 0199"},
+		{"plus_cc_space_dash_space_uk", "+44 - 7911 123456", "+44 - **** **3456"},
+		// Dot as second separator (after the first space).
+		{"plus_cc_space_dot", "+44 .7911 123456", "+44 .**** **3456"},
+		// Empty-prefix branch — body begins with a hyphen.
+		{"no_prefix_leading_dash", "-(555) 123-4567", "-(***) ***-4567"},
+		// 00 access-prefix path inherits the same body relaxation.
+		{"00_cc_space_dash_space", "0044 - 7911 123456", "0044 - **** **3456"},
+		{"00_cc_double_space", "0044  7911 123456", "0044  **** **3456"},
+		// Existing valid inputs unchanged — regression pins.
+		{"plus_cc_single_space_regression", "+44 7911 123456", "+44 **** **3456"},
+		{"plus_cc_dash_regression", "+1-800-555-0199", "+1-***-***-0199"},
+		{"parens_us_regression", "(555) 123-4567", "(***) ***-4567"},
+		// Negatives — guards intact.
+		{"trailing_space_still_fails", "+44 7911 123456 ", "****************"},
+		{"trailing_hyphen_still_fails", "(555) 123-4567-", "***************"},
+		{"multibyte_rune_prefix_still_fails", "é+44 7911 123456", "****************"},
+		// Body of only separators still fails (trailing-sep guard).
+		{"plus_cc_only_separators_fails", "+44 ---", "*******"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, m.Apply("phone_number", tc.in))
+		})
+	}
+}
+
+// TestApply_MobilePhoneNumber_LooseBodySeparators pins AC #7 — the
+// mobile_phone_number alias inherits the loosened body contract
+// for free since it routes through the same maskPhoneNumber.
+func TestApply_MobilePhoneNumber_LooseBodySeparators(t *testing.T) {
+	t.Parallel()
+	m := mask.New()
+	cases := []string{
+		"+44  7911 123456",
+		"+1 - 800 555 0199",
+		"+44 - 7911 123456",
+		"-(555) 123-4567",
+	}
+	for _, in := range cases {
+		t.Run(in, func(t *testing.T) {
+			assert.Equal(t,
+				m.Apply("phone_number", in),
+				m.Apply("mobile_phone_number", in))
 		})
 	}
 }
