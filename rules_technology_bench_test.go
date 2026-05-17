@@ -55,6 +55,9 @@ func BenchmarkApply_ipv6_address_invalid(b *testing.B) {
 // ---------- mac_address ----------
 
 func BenchmarkApply_mac_address(b *testing.B) { runBench(b, "mac_address", "AA:BB:CC:DD:EE:FF") }
+func BenchmarkApply_mac_address_dotted(b *testing.B) {
+	runBench(b, "mac_address", "aabb.ccdd.eeff")
+}
 func BenchmarkApply_mac_address_invalid(b *testing.B) {
 	runBench(b, "mac_address", "AA.BB.CC.DD.EE.FF")
 }

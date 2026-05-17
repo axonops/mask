@@ -385,9 +385,23 @@ func isHexHextet(s string) bool {
 // ---------- mac_address ----------
 
 // maskMAC preserves the first 3 octets (OUI) and masks the device
-// portion. Accepts `:` or `-` as separator but NOT both mixed. The
-// Cisco dotted form (`AABB.CCDD.EEFF`) is rejected per spec. Case
-// is preserved verbatim on the kept octets.
+// portion. Three separator forms are recognised:
+//
+//   - Colon `HH:HH:HH:HH:HH:HH` (17 bytes)
+//   - Dash  `HH-HH-HH-HH-HH-HH` (17 bytes)
+//   - Cisco dotted `HHHH.HHHH.HHHH` (14 bytes, added in #86)
+//
+// Separators are uniform within a value (no mixing). Output mirrors
+// the input separator and preserves case on the kept hex.
+//
+// For the colon/dash forms the first 3 octets (bytes 0-7 inclusive
+// of the separators) are preserved verbatim and the last 3 octets
+// are masked. For the Cisco-dotted form the first 6 hex digits plus
+// the leading dot are preserved (`aabb.cc`), the remaining 2 hex of
+// the second group are masked, then the literal dot, then the
+// entire third group. This keeps all 24 OUI bits intact — the only
+// split that preserves the OUI exactly given the 4-hex group
+// boundary of the Cisco-dotted form.
 func maskMAC(v string, c rune) string {
 	if v == "" {
 		return ""
@@ -397,6 +411,17 @@ func maskMAC(v string, c rune) string {
 		return SameLengthMask(v, c)
 	}
 	var b strings.Builder
+	if sep == '.' {
+		b.Grow(7 + 2*safeRuneLen(c) + 1 + 4*safeRuneLen(c))
+		b.WriteString(v[:7])
+		b.WriteRune(c)
+		b.WriteRune(c)
+		b.WriteByte('.')
+		for i := 0; i < 4; i++ {
+			b.WriteRune(c)
+		}
+		return b.String()
+	}
 	b.Grow(8 + 3*(1+2*safeRuneLen(c)))
 	b.WriteString(v[:8])
 	for i := 0; i < 3; i++ {
@@ -407,13 +432,31 @@ func maskMAC(v string, c rune) string {
 	return b.String()
 }
 
-// validateMACShape reports whether v is a canonical MAC address
-// `HH{sep}HH{sep}HH{sep}HH{sep}HH{sep}HH` where sep is `:` or `-`
-// (uniform across all five). Returns the separator byte plus ok.
+// validateMACShape reports whether v is a canonical MAC address in
+// one of three shapes:
+//
+//   - 17-byte `HH{sep}HH{sep}HH{sep}HH{sep}HH{sep}HH` where sep is
+//     `:` or `-` uniformly across all five separator positions.
+//   - 14-byte Cisco-dotted `HHHH.HHHH.HHHH` — three 4-hex groups
+//     separated by `.`.
+//
+// Returns the separator byte (`:`, `-`, or `.`) and ok. The
+// separator byte doubles as the shape discriminant; the colon/dash
+// and dotted paths have disjoint lengths so dispatch is
+// unambiguous.
 func validateMACShape(v string) (byte, bool) {
-	if len(v) != 17 {
-		return 0, false
+	switch len(v) {
+	case 17:
+		return validateMACShapeColonDash(v)
+	case 14:
+		return validateMACShapeDotted(v)
 	}
+	return 0, false
+}
+
+// validateMACShapeColonDash validates the 17-byte colon/dash MAC
+// shape. Caller must ensure len(v) == 17.
+func validateMACShapeColonDash(v string) (byte, bool) {
 	sep := v[2]
 	if sep != ':' && sep != '-' {
 		return 0, false
@@ -428,6 +471,21 @@ func validateMACShape(v string) (byte, bool) {
 		}
 	}
 	return sep, true
+}
+
+// validateMACShapeDotted validates the 14-byte Cisco-dotted MAC
+// shape `HHHH.HHHH.HHHH`. Caller must ensure len(v) == 14.
+func validateMACShapeDotted(v string) (byte, bool) {
+	if v[4] != '.' || v[9] != '.' {
+		return 0, false
+	}
+	// 12 hex byte positions: {0..3, 5..8, 10..13}.
+	for _, i := range [...]int{0, 1, 2, 3, 5, 6, 7, 8, 10, 11, 12, 13} {
+		if !isASCIIHexDigit(v[i]) {
+			return 0, false
+		}
+	}
+	return '.', true
 }
 
 // ---------- hostname ----------
@@ -1203,7 +1261,7 @@ func registerTechnologyRules(m *Masker) {
 		func(v string) string { return maskMAC(v, m.maskChar()) },
 		RuleInfo{
 			Name: "mac_address", Category: "technology", Jurisdiction: "global",
-			Description: "Preserves the OUI (first 3 octets) and masks the device identifier; accepts `:` and `-` separators. Example: AA:BB:CC:DD:EE:FF → AA:BB:CC:**:**:**.",
+			Description: "Preserves the OUI (first 3 octets) and masks the device identifier; accepts `:`, `-`, and `.` (Cisco-dotted `HHHH.HHHH.HHHH`) separators. Output mirrors the input separator. Example: AA:BB:CC:DD:EE:FF → AA:BB:CC:**:**:**; aabb.ccdd.eeff → aabb.cc**.****.",
 		})
 	m.mustRegisterBuiltin("hostname",
 		func(v string) string { return maskHostname(v, m.maskChar()) },
