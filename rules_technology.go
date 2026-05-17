@@ -583,9 +583,16 @@ func isLDHByte(c byte) bool {
 // well-formed authority-bearing URL, and emits the scheme and host
 // verbatim alongside a masked path, masked query values, masked
 // fragment, and (belt-and-braces) a redacted userinfo if one was
-// present. If the URL carries no sensitive subcomponents — no
-// userinfo, no path beyond `/`, no query, no fragment — it routes
-// to same_length_mask to honour the fail-closed contract.
+// present.
+//
+// When the URL carries no sensitive subcomponents — no userinfo, no
+// path beyond `/`, no query, no fragment — the input is returned
+// verbatim. The previous behaviour (fail-closed via same_length_mask
+// on bare-host URLs like `https://example.com`) lost the scheme and
+// host, contradicting the rule's stated "preserves scheme and host"
+// contract; pass-through was chosen on review (#88). Malformed
+// inputs that `parseAuthorityURL` rejects still fail closed via
+// same_length_mask.
 func maskURL(v string, c rune) string {
 	if v == "" {
 		return ""
@@ -596,7 +603,8 @@ func maskURL(v string, c rune) string {
 	}
 	path := urlEscapedPath(u)
 	if !urlHasSensitive(u, path) {
-		return SameLengthMask(v, c)
+		// Pass through — nothing to mask. Per #88.
+		return v
 	}
 	// RawQuery is the caller's raw bytes; net/url preserves non-ASCII
 	// runes there verbatim. Writing invalid UTF-8 into the output
@@ -613,8 +621,8 @@ func maskURL(v string, c rune) string {
 
 // urlHasSensitive reports whether the URL carries any of the
 // subcomponents the `url` rule must mask. An input with no such
-// component is effectively already safe; we fail closed rather
-// than echoing it.
+// component is effectively already safe and is passed through
+// verbatim by [maskURL] (#88).
 func urlHasSensitive(u *url.URL, path string) bool {
 	if u.User != nil {
 		return true
@@ -1419,7 +1427,7 @@ func registerTechnologyRules(m *Masker) {
 		func(v string) string { return maskURL(v, m.maskChar()) },
 		RuleInfo{
 			Name: "url", Category: "technology", Jurisdiction: "global",
-			Description: "Preserves scheme, host, and port; same-length-masks path segments; masks query values and fragment with fixed 4-rune blocks; redacts userinfo defensively. Example: https://example.com/users/42?token=abc → https://example.com/*****/**?token=****.",
+			Description: "Preserves scheme, host, and port; same-length-masks path segments; masks query values and fragment with fixed 4-rune blocks; redacts userinfo defensively. URLs with no sensitive subcomponents (no userinfo, no path beyond `/`, no query, no fragment) pass through unchanged — `https://example.com` returns `https://example.com`. Malformed inputs fail closed. Example: https://example.com/users/42?token=abc → https://example.com/*****/**?token=****; https://example.com → https://example.com.",
 		})
 	m.mustRegisterBuiltin("url_credentials",
 		func(v string) string { return maskURLCredentials(v, m.maskChar()) },

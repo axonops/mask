@@ -220,8 +220,13 @@ func TestApply_URL(t *testing.T) {
 		{"spec canonical", "https://example.com/users/42?token=abc", "https://example.com/*****/**?token=****"},
 		{"spec localhost port", "http://localhost:8080/api/v1", "http://localhost:8080/***/**"},
 		{"empty", "", ""},
-		{"no sensitive parts fails closed", "https://example.com", "*******************"},
-		{"root path only fails closed", "https://example.com/", "********************"},
+		// Since #88: URLs with no sensitive subcomponents pass
+		// through unchanged. Previous behaviour fail-closed.
+		{"bare host passes through", "https://example.com", "https://example.com"},
+		{"root path only passes through", "https://example.com/", "https://example.com/"},
+		{"bare host with port passes through", "https://example.com:8443", "https://example.com:8443"},
+		{"bare ipv6 host passes through", "http://[::1]", "http://[::1]"},
+		{"bare host internal service passes through", "http://service.internal", "http://service.internal"},
 		{"userinfo defensively redacted", "https://alice:secret@example.com/path", "https://****:****@example.com/****"},
 		{"userinfo user only", "https://alice@example.com/path", "https://****@example.com/****"},
 		{"query only", "https://example.com?k=v", "https://example.com?k=****"},
