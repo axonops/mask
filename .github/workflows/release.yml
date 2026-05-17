@@ -176,3 +176,31 @@ jobs:
           done
           echo "proxy did not index ${tag} after 90s"
           exit 1
+
+  announce:
+    name: Dispatch release announcement
+    needs: goreleaser
+    # Skip prereleases (the announcement workflow filters them too but
+    # we may as well skip the dispatch round-trip) and dry runs.
+    if: inputs.dry_run != true && !contains(inputs.tag, '-')
+    runs-on: ubuntu-latest
+    permissions:
+      # `actions: write` is required to invoke another workflow via
+      # `gh workflow run`. GITHUB_TOKEN is allowed to dispatch
+      # workflow_dispatch events even though it cannot trigger
+      # downstream workflows via release events — see #106.
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - name: Dispatch release-announcement workflow
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          gh workflow run release-announcement.yml --ref main -f tag="${TAG}"
+          echo "Dispatched release-announcement.yml for ${TAG}"
+          echo "## Announcement dispatched" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "Run: https://github.com/${GITHUB_REPOSITORY}/actions/workflows/release-announcement.yml" >> "$GITHUB_STEP_SUMMARY"
