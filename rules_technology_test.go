@@ -689,6 +689,93 @@ func TestApply_DatabaseDSN(t *testing.T) {
 	}
 }
 
+// TestApply_ConnectionString_CassandraMultiHost pins acceptance of
+// Cassandra-family multi-contact-point authority URIs. The default
+// `net/url.Parse` rejects `cassandra://host1:9042,host2:9042/ks`
+// with `invalid port "...": after host` because the port-parser
+// doesn't expect a comma. The rule now detects the Cassandra-family
+// shape (`cassandra`, `cql`, `scylla` schemes) before reaching
+// `net/url`, splits the contact-point list with IPv6 bracket
+// awareness, canonicalises to a single-host shape for parsing, and
+// splices the original list back into the output. Added in #89.
+func TestApply_ConnectionString_CassandraMultiHost(t *testing.T) {
+	t.Parallel()
+	m := mask.New()
+	cases := []struct{ name, in, want string }{
+		// AC #1 — two contact points, username preserved, password redacted.
+		{"two contact points username and password",
+			"cassandra://host1:9042,host2:9042/keyspace?username=u&password=p",
+			"cassandra://host1:9042,host2:9042/keyspace?username=u&password=****"},
+		// AC #2 — single-host still routes through the default path.
+		{"single host with secret unchanged",
+			"cassandra://host:9042/ks?password=p",
+			"cassandra://host:9042/ks?password=****"},
+		// AC #3 — userinfo + multi-host.
+		{"userinfo and multi-host",
+			"cassandra://user:secret@host1:9042,host2:9042/ks",
+			"cassandra://****:****@host1:9042,host2:9042/ks"},
+		// AC #4 — IPv6 contact points preserved verbatim.
+		{"ipv6 multi-host with password",
+			"cassandra://[::1]:9042,[2001:db8::2]:9042/ks?password=p",
+			"cassandra://[::1]:9042,[2001:db8::2]:9042/ks?password=****"},
+		{"userinfo and ipv6 multi-host",
+			"cassandra://u:p@[::1]:9042,[2001:db8::2]:9042/ks",
+			"cassandra://****:****@[::1]:9042,[2001:db8::2]:9042/ks"},
+		// Mixed IPv4 + IPv6.
+		{"mixed ipv4 and ipv6 contact points",
+			"cassandra://10.0.0.1:9042,[2001:db8::1]:9042/ks?password=p",
+			"cassandra://10.0.0.1:9042,[2001:db8::1]:9042/ks?password=****"},
+		// Three or more contact points.
+		{"three contact points",
+			"cassandra://h1:9042,h2:9042,h3:9042/ks?password=p",
+			"cassandra://h1:9042,h2:9042,h3:9042/ks?password=****"},
+		// Hostnames without ports — common for default-port deployments.
+		{"hostnames without ports",
+			"cassandra://h1,h2/ks?password=p",
+			"cassandra://h1,h2/ks?password=****"},
+		// cql:// and scylla:// schemes share the convention.
+		{"cql scheme multi-host",
+			"cql://h1:9042,h2:9042/ks?password=p",
+			"cql://h1:9042,h2:9042/ks?password=****"},
+		{"scylla scheme multi-host",
+			"scylla://h1:9042,h2:9042/ks?password=p",
+			"scylla://h1:9042,h2:9042/ks?password=****"},
+		// Multiple secret params with multi-host.
+		{"multi-host multiple secret params",
+			"cassandra://h1:9042,h2:9042/ks?username=u&password=p&token=t",
+			"cassandra://h1:9042,h2:9042/ks?username=u&password=****&token=****"},
+		// Whitespace inside the list rejects deterministically.
+		{"whitespace in list fails closed",
+			"cassandra://h1:9042, h2:9042/ks?password=p",
+			"******************************************"},
+		// Empty contact point falls through to Go's lax URL parser
+		// in 1.26+ which accepts the authority verbatim. Pinned so
+		// a future stricter Go release shows up as a diff here.
+		{"empty contact point passes through lax parser",
+			"cassandra://h1:9042,,h2:9042/ks?password=p",
+			"cassandra://h1:9042,,h2:9042/ks?password=****"},
+		// Unbalanced bracket fails closed.
+		{"unbalanced bracket fails closed",
+			"cassandra://[::1:9042,h2:9042/ks?password=p",
+			"*******************************************"},
+		// Non-Cassandra schemes don't pick up the new path; their
+		// existing behaviour depends on Go's URL parser tolerance.
+		// Pin what 1.26 produces today so future toolchain changes
+		// surface here as a diff.
+		{"kafka multi-host no secret fails closed",
+			"kafka://h1:9092,h2:9092/topic",
+			"*****************************"},
+		{"postgres multi-host secret query",
+			"postgres://h1:5432,h2:5432/db?password=p",
+			"postgres://h1:5432,h2:5432/db?password=****"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, m.Apply("connection_string", tc.in))
+		})
+	}
+}
+
 // TestApply_DatabaseDSN_QueryParamSecrets pins the redaction of
 // known-secret query parameters in DSN form. Reuses the same
 // curated keyword set as connection_string (rules_technology.go:79),
