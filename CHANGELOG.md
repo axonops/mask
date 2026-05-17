@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.0.2] — 2026-05-17
+
 ### Added
 
 - Stable releases now auto-post an announcement to the GitHub Discussions Announcements category via `.github/workflows/release-announcement.yml`. The workflow triggers on `release: published`, skips pre-releases and drafts, builds the body from the release notes plus a tag-pinned footer template at `.github/DISCUSSION_ANNOUNCEMENT_FOOTER.md`, and authenticates with `GITHUB_TOKEN`. Governance test `TestGovernance_ReleaseAnnouncementWorkflow` pins the trigger, the prerelease/draft filter, the `discussions: write` + `contents: read` permissions, the Announcements category id, and the footer-template reference. ([#51](https://github.com/axonops/mask/issues/51))
@@ -74,6 +76,7 @@ Initial public release.
 - **CI/CD.** Format check, vet, lint, unit and BDD tests, coverage, module tidy, security scan, cross-platform builds (`linux/amd64`, `darwin/arm64`, `windows/amd64`), and a CI-only release workflow — no local tagging permitted.
 - `CONTRIBUTING.md`, `SECURITY.md`, `LICENSE` (Apache 2.0).
 
-[Unreleased]: https://github.com/axonops/mask/compare/v1.0.1...HEAD
+[Unreleased]: https://github.com/axonops/mask/compare/v1.0.2...HEAD
+[1.0.2]: https://github.com/axonops/mask/releases/tag/v1.0.2
 [1.0.1]: https://github.com/axonops/mask/releases/tag/v1.0.1
 [1.0.0]: https://github.com/axonops/mask/releases/tag/v1.0.0
