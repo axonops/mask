@@ -469,10 +469,14 @@ func TestGovernance_ReleaseAttestations(t *testing.T) {
 }
 
 // TestGovernance_ReleaseAnnouncementWorkflow pins the contract on
-// .github/workflows/release-announcement.yml (#51). The workflow must
-// trigger on `release: published`, skip prereleases and drafts,
-// declare `discussions: write` and `contents: read`, reference the
-// Announcements category id, and read the footer template from
+// .github/workflows/release-announcement.yml (#51, dispatch path
+// added in #106). The workflow must trigger on `release: published`
+// AND `workflow_dispatch` (the latter is the path the release
+// workflow uses because GITHUB_TOKEN does not propagate release
+// events to downstream workflows), skip prereleases and drafts on
+// the release event path, declare `discussions: write` and
+// `contents: read`, reference the Announcements category id, and
+// read the footer template from
 // .github/DISCUSSION_ANNOUNCEMENT_FOOTER.md.
 func TestGovernance_ReleaseAnnouncementWorkflow(t *testing.T) {
 	t.Parallel()
@@ -484,10 +488,14 @@ func TestGovernance_ReleaseAnnouncementWorkflow(t *testing.T) {
 
 	assert.Regexp(t, regexp.MustCompile(`(?s)on:\s*\n\s*release:\s*\n\s*types:\s*\[\s*published\s*\]`), s,
 		"workflow must trigger on release: { types: [published] }")
+	assert.Regexp(t, regexp.MustCompile(`(?s)workflow_dispatch:\s*\n\s*inputs:\s*\n\s*tag:`), s,
+		"workflow must also accept workflow_dispatch with a required `tag` input (#106)")
 	assert.Contains(t, s, "github.event.release.prerelease == false",
-		"workflow must skip prereleases")
+		"workflow must skip prereleases on the release event path")
 	assert.Contains(t, s, "github.event.release.draft == false",
-		"workflow must skip drafts")
+		"workflow must skip drafts on the release event path")
+	assert.Contains(t, s, "github.event_name == 'workflow_dispatch'",
+		"workflow must branch body construction on event name to support dispatch (#106)")
 	assert.Contains(t, s, "discussions: write",
 		"workflow must declare discussions: write permission")
 	assert.Contains(t, s, "contents: read",
@@ -517,4 +525,30 @@ func TestGovernance_ReleaseAnnouncementWorkflow(t *testing.T) {
 		_, err := os.Stat(fx)
 		assert.NoErrorf(t, err, "test fixture %s must exist", fx)
 	}
+}
+
+// TestGovernance_ReleaseWorkflowDispatchesAnnouncement pins that the
+// release workflow has a final job that explicitly dispatches the
+// release-announcement workflow. GitHub does not propagate
+// release-published events to downstream workflows when the release
+// is created under GITHUB_TOKEN; the dispatch is the workaround.
+// See #106.
+func TestGovernance_ReleaseWorkflowDispatchesAnnouncement(t *testing.T) {
+	t.Parallel()
+	body, err := os.ReadFile(".github/workflows/release.yml")
+	require.NoError(t, err, ".github/workflows/release.yml must exist")
+	s := string(body)
+
+	assert.Contains(t, s, "gh workflow run release-announcement.yml",
+		"release.yml must dispatch release-announcement.yml as a final step (#106)")
+	assert.Contains(t, s, "-f tag=",
+		"dispatch must pass the release tag to the announcement workflow")
+	assert.Regexp(t, regexp.MustCompile(`(?s)announce:\s*\n\s*name:\s*Dispatch release announcement`), s,
+		"release.yml must contain an `announce` job named `Dispatch release announcement`")
+	assert.Regexp(t, regexp.MustCompile(`(?s)announce:.*?needs:\s*goreleaser`), s,
+		"announce job must depend on the goreleaser job so it only runs after the release is published")
+	assert.Regexp(t, regexp.MustCompile(`(?s)announce:.*?if:\s*inputs\.dry_run != true`), s,
+		"announce job must skip on dry_run dispatches")
+	assert.Regexp(t, regexp.MustCompile(`(?s)announce:.*?actions:\s*write`), s,
+		"announce job must declare actions: write to invoke workflow_dispatch")
 }

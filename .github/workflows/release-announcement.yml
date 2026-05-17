@@ -5,11 +5,27 @@ name: Release announcement
 # The footer template at .github/DISCUSSION_ANNOUNCEMENT_FOOTER.md is
 # substituted with the release tag at run time so the install command
 # and pkg.go.dev link point at the version being announced. See #51
-# for design rationale.
+# for design rationale and #106 for the dispatch path.
+#
+# Two trigger paths:
+#
+#   - `release: published` — fires automatically when the release is
+#     created under a user identity (PAT). Does NOT fire when the
+#     release is created by another workflow using the default
+#     GITHUB_TOKEN (GitHub's anti-infinite-loop guard).
+#   - `workflow_dispatch` — explicit invocation by the release
+#     workflow's final step. This is the path that works with the
+#     default GITHUB_TOKEN; release.yml uses it.
 
 on:
   release:
     types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to announce (e.g. v1.0.2). Must already exist.'
+        required: true
+        type: string
 
 # Workflow-level least-privilege baseline (single key). The
 # announce job below declares `discussions: write` per-job.
@@ -30,21 +46,39 @@ jobs:
     permissions:
       contents: read
       discussions: write
-    # Skip prereleases (semver -rc / -beta tags) and drafts.
-    # GoReleaser publishes with draft: false; the draft check here
-    # is defence-in-depth.
-    if: github.event.release.prerelease == false && github.event.release.draft == false
+    # Skip prereleases (semver -rc / -beta tags) and drafts when the
+    # trigger is a real release event. GoReleaser publishes with
+    # draft: false; the draft check here is defence-in-depth. For
+    # workflow_dispatch the operator owns the decision — they are
+    # explicitly asking for the announcement to run.
+    if: github.event_name == 'workflow_dispatch' || (github.event.release.prerelease == false && github.event.release.draft == false)
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
 
       - name: Build announcement body
         id: build-body
         env:
-          TAG: ${{ github.event.release.tag_name }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          DISPATCH_TAG: ${{ inputs.tag }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
           RELEASE_BODY: ${{ github.event.release.body }}
           RELEASE_URL: ${{ github.event.release.html_url }}
         run: |
           set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            TAG="$DISPATCH_TAG"
+            # Fetch the release notes via the API since we don't have
+            # the release payload on this trigger.
+            RELEASE_BODY=$(gh release view "$TAG" --json body --jq '.body')
+            RELEASE_URL=$(gh release view "$TAG" --json url --jq '.url')
+          else
+            TAG="$RELEASE_TAG"
+          fi
+          if [ -z "$TAG" ]; then
+            echo "::error::could not resolve release tag"
+            exit 1
+          fi
           footer=$(sed "s|<tag>|${TAG}|g" .github/DISCUSSION_ANNOUNCEMENT_FOOTER.md)
           {
             printf '**mask %s** is now available.\n\n' "$TAG"
