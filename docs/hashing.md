@@ -117,6 +117,40 @@ mask.WithKeyedSalt(os.Getenv("MASK_SALT_V2"), "v2")
 
 Never reuse a version label with a different salt. The version is the audit trail that proves a given digest was produced under a given keying epoch; reusing labels destroys that property.
 
+### Dual-read during a rotation window
+
+Most rotations leave a window where some upstream producers still emit `v1` digests while others have moved to `v2`, and downstream consumers (joins, dashboards, audit tooling) must still recognise both. The library's per-instance `Masker` makes this a one-line pattern: register the old and new keying epochs against distinct rule names on the same or different `Masker` instances, and consumers pick the matching rule by inspecting the `<algo>:<version>:<hex>` prefix already present in the digest.
+
+```go
+// During the rotation window: both rules are live.
+old := mask.DeterministicHashFunc(
+    mask.WithKeyedSalt(os.Getenv("MASK_SALT_V1"), "v1"),
+)
+new_ := mask.DeterministicHashFunc(
+    mask.WithKeyedSalt(os.Getenv("MASK_SALT_V2"), "v2"),
+)
+
+m := mask.New()
+_ = m.Register("user_id_v1", old)
+_ = m.Register("user_id_v2", new_)
+
+// New writes use v2.
+m.Apply("user_id_v2", "alice@example.com") // → "sha256:v2:<hex16>"
+
+// Backfill reads from cold storage can re-derive v1 to look up
+// records keyed under the old epoch:
+m.Apply("user_id_v1", "alice@example.com") // → "sha256:v1:<hex16>"
+```
+
+Two patterns to choose from:
+
+- **Same Masker, two rule names** (shown above). Cheap, no extra plumbing. Producers and consumers in the same process opt into an epoch by rule name. Suitable when both epochs live in the same code path for the duration of the rotation.
+- **Two Maskers**. `current := newMasker(saltV2, "v2")` and `legacy := newMasker(saltV1, "v1")`, with one passed to the hot path and the other to backfill / reconciliation jobs. Suitable when the epochs have different operational owners or lifetimes (e.g. the legacy salt lives on a single read-only batch host).
+
+Once the rotation is complete and the old population has been re-encoded (or dropped), unregister the legacy rule and remove the legacy salt from wherever you store it. The fact that the wire format carries `<algo>:<version>:<hex>` means stale `v1` digests in cold storage are still identifiable as such years later — useful for forensics and for proving an audit trail under regulator inspection.
+
+The library does NOT integrate with any secret store. `WithKeyedSalt` accepts the salt as an in-memory `string`; where it comes from (environment variable, cloud secrets manager, an injected file) is the operator's call. Read the salt once at process start, pass it to `WithKeyedSalt`, and do not refetch per call.
+
 ## Supported algorithms
 
 Select the algorithm with `WithAlgorithm`:

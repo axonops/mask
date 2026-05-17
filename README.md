@@ -44,6 +44,8 @@
 
 `mask` is **stable** from `v1.0.0` onwards and follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html): breaking changes to the public API only in a new major version. Pin a specific tag in your `go.mod` and review the [CHANGELOG](./CHANGELOG.md) on every upgrade.
 
+> **What's new since the last release.** `url` now passes bare hosts through verbatim instead of fail-closing ([#88](https://github.com/axonops/mask/issues/88)). `connection_string` recognises the `pass` short-form key ([#82](https://github.com/axonops/mask/issues/82)) and Cassandra-family multi-contact-point authorities ([#89](https://github.com/axonops/mask/issues/89)). `database_dsn` accepts `tcp4` / `tcp6` / `unix` / `udp` protocols ([#83](https://github.com/axonops/mask/issues/83)). `date_of_birth` recognises `YYYY/MM/DD` ([#84](https://github.com/axonops/mask/issues/84)). `postal_code` accepts spaceless UK postcodes ([#85](https://github.com/axonops/mask/issues/85)). `mac_address` accepts Cisco-dotted format ([#86](https://github.com/axonops/mask/issues/86)). `phone_number` tolerates bodies with leading separators ([#87](https://github.com/axonops/mask/issues/87)). Full notes in the [CHANGELOG](./CHANGELOG.md).
+
 ## 🔍 Overview
 
 > **Stop leaking PII through half-baked regexes.** `mask` is the drop-in redaction library every Go service on the hot path of a log, trace, or audit stream was missing. One import. One call. The original value **never** reaches the outside world.
@@ -84,6 +86,7 @@ mask.Apply("no_such_rule",     "anything")            // "[REDACTED]"   ← fail
 | 🛡 Fail closed | Unknown rule returns `[REDACTED]`; malformed input returns a same-length mask; the original value is never echoed | [Fail Closed](#-fail-closed) |
 | 🔐 PCI / HIPAA / GDPR aware | Jurisdiction-qualified names and regulation references in the catalogue | [Regulatory Context](#-regulatory-context) |
 | ⚡ Zero dependencies | stdlib only at runtime | — |
+| 🏎 Hot-path safe | 1 alloc/op on every built-in rule; most rules run in 50-200 ns/op on an M2. Allocation regression guard in CI. | [Performance](./docs/performance.md) |
 | 🧵 Thread-safe after init | Register at startup; apply concurrently from any number of goroutines afterwards | [Thread Safety](#-thread-safety) |
 | 🔧 Configurable mask character | Global override via `SetMaskChar`; per-instance via `WithMaskChar` | [Configuration](#-configuration) |
 | 🧪 BDD-first testing | Every rule has a Gherkin feature file; consumer-language scenarios pin the contract | [Testing](./CONTRIBUTING.md#testing) |
@@ -200,7 +203,7 @@ If you are looking for the right rule for a common field, start here.
 | An email address | [`email_address`](./docs/rules.md#identity) | `alice@example.com` → `a****@example.com` |
 | A credit card number | [`payment_card_pan`](./docs/rules.md#financial) | `4111-1111-1111-1111` → `4111-11**-****-1111` |
 | A US Social Security Number | [`us_ssn`](./docs/rules.md#country-specific-identity) | `123-45-6789` → `***-**-6789` |
-| A phone number | [`phone_number`](./docs/rules.md#telecom-and-location) | `+44 7911 123456` → `+44 **** **3456`; `0044 7911 123456` → `0044 **** **3456` |
+| A phone number | [`phone_number`](./docs/rules.md#telecom-and-location) | `+44 7911 123456` → `+44 **** **3456` |
 | An IPv4 address | [`ipv4_address`](./docs/rules.md#technology) | `192.168.1.42` → `192.168.*.*` |
 | A UUID | [`uuid`](./docs/rules.md#technology) | `550e8400-e29b-41d4-a716-446655440000` → `550e8400-****-****-****-********0000` |
 | An IBAN | [`iban`](./docs/rules.md#financial) | `GB82WEST12345698765432` → `GB82**************5432` |
@@ -211,6 +214,7 @@ If you are looking for the right rule for a common field, start here.
 | Any free-text secret | [`full_redact`](./docs/rules.md#utility-primitives-rules) | anything → `[REDACTED]` |
 | A password field | [`password`](./docs/rules.md#technology) | any non-empty value → `********` |
 | An internal / bespoke ID | see [Custom rules](#-custom-rules) | compose with `KeepFirstN`, `KeepLastN`, `KeepFirstLast` |
+| A per-tenant / per-request mask | use `mask.New()` per scope | each `Masker` has its own registry and mask character — see [Multi-tenant isolation](#multi-tenant-isolation) |
 
 For the full catalogue, see [Built-in Rules](#-built-in-rules) or call `mask.Rules()` at runtime.
 
@@ -308,6 +312,27 @@ m := mask.New(mask.WithMaskChar('#'))
 Built-in rules read the configured character at apply time, so changes are picked up on the next call. The `password` rule honours the configured character for the 8-rune mask output.
 
 > **Factory vs. closure for custom rules.** Factories such as `KeepFirstNFunc`, `KeepLastNFunc`, and `KeepFirstLastFunc` capture `DefaultMaskChar` at construction time and ignore later `SetMaskChar` / `WithMaskChar` overrides. If your custom rule must react to the configured character, register a closure that reads `m.MaskChar()` (or the package-level `mask.MaskChar()`) at apply time. See [`docs/extending.md`](./docs/extending.md#3-honour-per-instance-mask-character-config) for the pattern.
+
+### Multi-tenant isolation
+
+Each `*Masker` carries its own registry, mask character, and (where configured) hashing options. Construct one per isolation scope — per tenant, per request, per process — and the scopes cannot leak rules or configuration across one another.
+
+```go
+// A per-tenant Masker with a tenant-specific salt for deterministic hashing
+// and a custom mask character. The package-level registry is untouched.
+func newTenantMasker(tenantID string, salt string) *mask.Masker {
+	m := mask.New(mask.WithMaskChar('•'))
+	_ = m.Register(
+		"tenant_user_id",
+		mask.DeterministicHashFunc(
+			mask.WithKeyedSalt(salt, "v1"),
+		),
+	)
+	return m
+}
+```
+
+Per-instance `Masker`s honour the same thread-safety contract as the package-level registry — register once during initialisation for that scope, then apply concurrently. Two `Masker`s registered at the same time from different goroutines do not race with each other.
 
 ### Deterministic hashing (salt and version)
 

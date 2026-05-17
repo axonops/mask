@@ -11,6 +11,7 @@ Deep-dive documentation for `github.com/axonops/mask`. The project [README](../R
 | [`rules.md`](./rules.md) | The full rule catalogue — every built-in rule, across seven categories, with descriptions and `input → output` examples. |
 | [`extending.md`](./extending.md) | Utility primitives (direct-call signatures, factory signatures, registered names) and five custom-rule patterns from one-liner factories to fully custom `RuleFunc` implementations. |
 | [`hashing.md`](./hashing.md) | Dedicated guide for `deterministic_hash`: pseudonymisation vs anonymisation, the atomic salt-and-version contract, wire format, fail-closed behaviour, rotation procedure, supported algorithms, and the 64-bit truncation collision bound. |
+| [`performance.md`](./performance.md) | Per-rule benchmark figures (ns/op, B/op, allocs/op) for hot-path budgeting plus the cost drivers and the allocation regression guard. |
 
 ## Elsewhere
 
