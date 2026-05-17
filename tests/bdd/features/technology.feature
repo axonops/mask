@@ -86,7 +86,8 @@ Feature: Technology and infrastructure masking rules
     # fixed 4-rune mask regardless of their length; fragments
     # get a fixed 4-rune mask. URLs with no sensitive components
     # (no userinfo, no path beyond `/`, no query, no fragment)
-    # fail closed to avoid echoing the input.
+    # pass through unchanged since #88; malformed inputs still
+    # fail closed.
     Given a fresh masker
     When I apply "url" to "<input>"
     Then the result is "<expected>"
@@ -97,7 +98,9 @@ Feature: Technology and infrastructure masking rules
       | http://localhost:8080/api/v1            | http://localhost:8080/***/**            |
       | https://example.com#section             | https://example.com#****                |
       | https://alice:secret@example.com/path   | https://****:****@example.com/****      |
-      | https://example.com                     | *******************                     |
+      | https://example.com                     | https://example.com                     |
+      | https://example.com/                    | https://example.com/                    |
+      | http://service.internal                 | http://service.internal                 |
       | not a url                               | *********                               |
       |                                         |                                         |
 

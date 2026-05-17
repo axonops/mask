@@ -1249,7 +1249,7 @@ Infrastructure and application-security fields. The URL family never emits `net/
 | `mac_address` | Preserves the OUI (first 3 octets) and masks the device identifier; accepts `:`, `-`, and `.` (Cisco-dotted `HHHH.HHHH.HHHH`) separators. Output mirrors the input separator. | `AA:BB:CC:DD:EE:FF` → `AA:BB:CC:**:**:**`; `aabb.ccdd.eeff` → `aabb.cc**.****` |
 | `password` | Emits a fixed 8-rune mask regardless of source length so password length is not leaked; empty input returns empty. | `MyP@ssw0rd!` → `********` |
 | `private_key_pem` | Full redact. Private key material must never be partially revealed. | `-----BEGIN RSA PRIVATE KEY-----...` → `[REDACTED]` |
-| `url` | Preserves scheme, host, and port; same-length-masks path segments; masks query values and fragment with fixed 4-rune blocks; redacts userinfo defensively. | `https://example.com/users/42?token=abc` → `https://example.com/*****/**?token=****` |
+| `url` | Preserves scheme, host, and port; same-length-masks path segments; masks query values and fragment with fixed 4-rune blocks; redacts userinfo defensively. URLs with no sensitive subcomponents (no userinfo, no path beyond `/`, no query, no fragment) pass through unchanged. Malformed inputs fail closed. | `https://example.com/users/42?token=abc` → `https://example.com/*****/**?token=****`; `https://example.com` → `https://example.com` |
 | `url_credentials` | Preserves scheme, host, path, query and fragment; redacts userinfo only. | `https://admin:s3cret@db.example.com/mydb` → `https://****:****@db.example.com/mydb` |
 | `uuid` | Preserves the first 8 and last 4 hex runes of a canonical UUID; non-canonical forms fail closed. | `550e8400-e29b-41d4-a716-446655440000` → `550e8400-****-****-****-********0000` |
 
