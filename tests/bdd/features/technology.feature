@@ -205,6 +205,22 @@ Feature: Technology and infrastructure masking rules
       | postgresql://db.example.com:5432/myapp                             | **************************************                             |
       |                                                                    |                                                                    |
 
+  Scenario Outline: Mask Cassandra multi-contact-point connection strings
+    # Cassandra-family schemes admit a comma-separated contact-point
+    # list in the authority (preserved verbatim alongside userinfo
+    # redaction and query-secret masking). Added in #89.
+    Given a fresh masker
+    When I apply "connection_string" to "<input>"
+    Then the result is "<expected>"
+
+    Examples:
+      | input                                                              | expected                                                           |
+      | cassandra://host1:9042,host2:9042/keyspace?password=p              | cassandra://host1:9042,host2:9042/keyspace?password=****           |
+      | cassandra://user:secret@host1:9042,host2:9042/ks                   | cassandra://****:****@host1:9042,host2:9042/ks                     |
+      | cassandra://[::1]:9042,[2001:db8::2]:9042/ks?password=p            | cassandra://[::1]:9042,[2001:db8::2]:9042/ks?password=****         |
+      | cql://h1:9042,h2:9042/ks?password=p                                | cql://h1:9042,h2:9042/ks?password=****                             |
+      | scylla://h1:9042,h2:9042/ks?password=p                             | scylla://h1:9042,h2:9042/ks?password=****                          |
+
   Scenario Outline: Mask Go MySQL DSNs
     Given a fresh masker
     When I apply "database_dsn" to "<input>"

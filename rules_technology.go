@@ -961,7 +961,14 @@ func maskConnectionString(v string, c rune) string {
 	if v == "" {
 		return ""
 	}
-	u, ok := parseAuthorityURL(v)
+	// Cassandra-family schemes admit a comma-separated contact-point
+	// list in the authority (`cassandra://h1:9042,h2:9042/ks`) that
+	// `net/url.Parse` rejects with `invalid port "...": after host`.
+	// resolveConnStringInput pre-detects the shape and returns the
+	// canonical single-host rewrite plus the host override to splice
+	// back into the output. Added in #89.
+	parseInput, hostOverride := resolveConnStringInput(v)
+	u, ok := parseAuthorityURL(parseInput)
 	if !ok || (u.User == nil && !queryHasSecret(u.RawQuery)) {
 		return SameLengthMask(v, c)
 	}
@@ -972,14 +979,36 @@ func maskConnectionString(v string, c rune) string {
 	if !utf8.ValidString(u.RawQuery) {
 		return SameLengthMask(v, c)
 	}
+	host := u.Host
+	if hostOverride != "" {
+		host = hostOverride
+	}
+	return renderMaskedConnString(u, host, len(v), c)
+}
+
+// resolveConnStringInput returns the input string to feed to the
+// URL parser plus the host bytes to splice into the output. For
+// Cassandra-family multi-host inputs the parser sees a single-host
+// canonical rewrite; for everything else the original is parsed and
+// the override is empty.
+func resolveConnStringInput(v string) (parseInput, hostOverride string) {
+	if canonical, hostList, ok := splitCassandraMultiHost(v); ok {
+		return canonical, hostList
+	}
+	return v, ""
+}
+
+// renderMaskedConnString emits the masked URL with the given host
+// bytes substituted for u.Host. growHint sizes the Builder.
+func renderMaskedConnString(u *url.URL, host string, growHint int, c rune) string {
 	var b strings.Builder
-	b.Grow(len(v))
+	b.Grow(growHint)
 	b.WriteString(u.Scheme)
 	b.WriteString("://")
 	if u.User != nil {
 		writeUserinfoRedact(&b, u.User, c)
 	}
-	b.WriteString(u.Host)
+	b.WriteString(host)
 	b.WriteString(urlEscapedPath(u))
 	if u.RawQuery != "" {
 		b.WriteByte('?')
@@ -990,6 +1019,123 @@ func maskConnectionString(v string, c rune) string {
 		writeMaskRunes(&b, c, fixedMaskWidth)
 	}
 	return b.String()
+}
+
+// cassandraSchemes enumerates the connection-string scheme prefixes
+// whose authority admits a comma-separated contact-point list
+// (`scheme://host[:port],host[:port],.../...`). The driver URI
+// convention is shared across Cassandra, the `cql://` shorthand,
+// and Scylla.
+var cassandraSchemes = map[string]struct{}{
+	"cassandra": {},
+	"cql":       {},
+	"scylla":    {},
+}
+
+// splitCassandraMultiHost detects the Cassandra-family multi-
+// contact-point shape and returns a canonical single-host rewrite
+// alongside the original verbatim contact-point list.
+//
+//   - canonical: scheme://[userinfo@]<first contact point><tail>
+//   - hostList:  the comma-separated host bytes, preserved exactly
+//
+// Returns ok=false for single-host inputs (the caller's default
+// path handles them) or for schemes outside cassandraSchemes.
+// Bracket depth is honoured so IPv6 literals (`[2001:db8::1]:9042`)
+// survive the comma walk.
+func splitCassandraMultiHost(v string) (canonical, hostList string, ok bool) {
+	sepIdx := strings.Index(v, "://")
+	if sepIdx <= 0 {
+		return "", "", false
+	}
+	scheme := asciiLower(v[:sepIdx])
+	if _, recognised := cassandraSchemes[scheme]; !recognised {
+		return "", "", false
+	}
+	after := v[sepIdx+3:]
+	tailStart := strings.IndexAny(after, "/?#")
+	var authority, tail string
+	if tailStart < 0 {
+		authority = after
+	} else {
+		authority = after[:tailStart]
+		tail = after[tailStart:]
+	}
+	if authority == "" {
+		return "", "", false
+	}
+	var userinfo, hosts string
+	if at := strings.LastIndexByte(authority, '@'); at >= 0 {
+		userinfo = authority[:at+1]
+		hosts = authority[at+1:]
+	} else {
+		hosts = authority
+	}
+	first, multi, ok := splitContactPoints(hosts)
+	if !ok || !multi {
+		return "", "", false
+	}
+	canonical = v[:sepIdx+3] + userinfo + first + tail
+	return canonical, hosts, true
+}
+
+// splitContactPoints walks the host portion of a Cassandra authority
+// and returns the first contact point plus whether the list had two
+// or more entries. ok is false on malformed input (empty entry,
+// stray bracket, unbalanced bracket depth, whitespace).
+func splitContactPoints(hosts string) (first string, multi bool, ok bool) {
+	if hosts == "" || strings.ContainsAny(hosts, " \t\n\r") {
+		return "", false, false
+	}
+	commas, ok := collectContactPointCommas(hosts)
+	if !ok {
+		return "", false, false
+	}
+	if len(commas) == 0 {
+		// No commas — single host, not our path.
+		return "", false, true
+	}
+	if commas[0] == 0 || commas[len(commas)-1] == len(hosts)-1 {
+		// Leading or trailing comma — empty contact point.
+		return "", false, false
+	}
+	return hosts[:commas[0]], true, true
+}
+
+// collectContactPointCommas walks hosts with IPv6 bracket-depth
+// awareness and returns the indices of depth-0 commas. Returns
+// ok=false on unbalanced brackets, adjacent commas (empty entry),
+// or any negative depth excursion.
+func collectContactPointCommas(hosts string) ([]int, bool) {
+	depth := 0
+	prevComma := -2
+	var commas []int
+	for i := 0; i < len(hosts); i++ {
+		b := hosts[i]
+		if b == '[' {
+			depth++
+			continue
+		}
+		if b == ']' {
+			depth--
+			if depth < 0 {
+				return nil, false
+			}
+			continue
+		}
+		if b != ',' || depth != 0 {
+			continue
+		}
+		if prevComma == i-1 {
+			return nil, false
+		}
+		commas = append(commas, i)
+		prevComma = i
+	}
+	if depth != 0 {
+		return nil, false
+	}
+	return commas, true
 }
 
 // queryHasSecret scans raw for any secret-key pair. Matches the key
@@ -1315,7 +1461,7 @@ func registerTechnologyRules(m *Masker) {
 		func(v string) string { return maskConnectionString(v, m.maskChar()) },
 		RuleInfo{
 			Name: "connection_string", Category: "technology", Jurisdiction: "global",
-			Description: "Preserves scheme, host, port, path and non-secret query parameters; redacts userinfo and the values of known secret query parameters (password family, OAuth client/refresh/id-token family, AWS secret access key, Azure connection-string and SAS, signature/sig). Example: postgresql://admin:s3cret@db.example.com:5432/myapp → postgresql://****:****@db.example.com:5432/myapp.",
+			Description: "Preserves scheme, host, port, path and non-secret query parameters; redacts userinfo and the values of known secret query parameters (password family, OAuth client/refresh/id-token family, AWS secret access key, Azure connection-string and SAS, signature/sig). Cassandra-family schemes (`cassandra`, `cql`, `scylla`) accept a comma-separated multi-contact-point authority (`host[:port],host[:port],...`) which is preserved verbatim alongside userinfo redaction and query-secret masking. Example: postgresql://admin:s3cret@db.example.com:5432/myapp → postgresql://****:****@db.example.com:5432/myapp; cassandra://h1:9042,h2:9042/ks?password=p → cassandra://h1:9042,h2:9042/ks?password=****.",
 		})
 	m.mustRegisterBuiltin("database_dsn",
 		func(v string) string { return maskDatabaseDSN(v, m.maskChar()) },
