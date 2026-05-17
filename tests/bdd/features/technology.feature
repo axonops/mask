@@ -54,7 +54,11 @@ Feature: Technology and infrastructure masking rules
       | AA-BB-CC-DD-EE-FF | AA-BB-CC-**-**-**   |
       | aa:bb:cc:dd:ee:ff | aa:bb:cc:**:**:**   |
       | AA:BB-CC:DD-EE:FF | *****************   |
-      | AABB.CCDD.EEFF    | **************      |
+      | AABB.CCDD.EEFF    | AABB.CC**.****      |
+      | aabb.ccdd.eeff    | aabb.cc**.****      |
+      | AaBb.CcDd.EeFf    | AaBb.Cc**.****      |
+      | zzbb.ccdd.eeff    | **************      |
+      | aabb.cc-dd:eeff   | ***************     |
       | AABBCCDDEEFF      | ************        |
       |                   |                     |
 

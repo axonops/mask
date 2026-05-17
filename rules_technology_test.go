@@ -111,11 +111,50 @@ func TestApply_MACAddress(t *testing.T) {
 		{"lowercase", "aa:bb:cc:dd:ee:ff", "aa:bb:cc:**:**:**"},
 		{"mixed case preserved", "Aa:bB:cC:dD:eE:fF", "Aa:bB:cC:**:**:**"},
 		{"mixed separators fails closed", "AA:BB-CC:DD-EE:FF", "*****************"},
-		{"dotted fails closed", "AABB.CCDD.EEFF", "**************"},
+		// Dotted-Cisco recognised since #86; flipped from
+		// fail-closed to OUI-preserved.
+		{"dotted spec canonical", "AABB.CCDD.EEFF", "AABB.CC**.****"},
 		{"no separators fails closed", "AABBCCDDEEFF", "************"},
 		{"short fails closed", "AA:BB:CC:DD:EE", "**************"},
 		{"non-hex fails closed", "AA:BB:CC:DD:EE:GG", "*****************"},
 		{"all-zero", "00:00:00:00:00:00", "00:00:00:**:**:**"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, m.Apply("mac_address", tc.in))
+		})
+	}
+}
+
+// TestApply_MACAddress_DottedCisco pins the Cisco-dotted form
+// (`HHHH.HHHH.HHHH`) recognised since #86. Output preserves the
+// first 24 OUI bits exactly (`aabb.cc`) plus the leading dot
+// before the masked tail.
+func TestApply_MACAddress_DottedCisco(t *testing.T) {
+	t.Parallel()
+	m := mask.New()
+	cases := []struct{ name, in, want string }{
+		{"lowercase", "aabb.ccdd.eeff", "aabb.cc**.****"},
+		{"uppercase", "AABB.CCDD.EEFF", "AABB.CC**.****"},
+		{"mixed case preserved", "AaBb.CcDd.EeFf", "AaBb.Cc**.****"},
+		{"all-zero", "0000.0000.0000", "0000.00**.****"},
+		// Non-hex in any group must fail closed.
+		{"non-hex group 1 fails closed", "zzbb.ccdd.eeff", "**************"},
+		{"non-hex group 2 fails closed", "aabb.ggdd.eeff", "**************"},
+		{"non-hex group 3 fails closed", "aabb.ccdd.zzzz", "**************"},
+		// Mixed-separator shapes fail closed. The first sample is
+		// 15 bytes (rejected on length); the second is 14 bytes
+		// but the per-position character check requires `.` at
+		// both 4 and 9.
+		{"mixed separators 15-byte fails closed", "aabb.cc-dd:eeff", "***************"},
+		{"mixed dot-dash 14-byte fails closed", "aabb.ccdd-eeff", "**************"},
+		{"dash where dot expected fails closed", "aabb-ccdd.eeff", "**************"},
+		// Short / long group lengths fail closed.
+		{"short group fails closed", "aabb.ccdd.eef", "*************"},
+		{"long group fails closed", "aabbb.ccdd.eeff", "***************"},
+		// Wrong number of dots fails closed.
+		{"extra dots fails closed", "aa.bb.cc.dd.ee.ff", "*****************"},
+		{"single dot 13-byte fails closed", "aabbccdd.eeff", "*************"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -909,26 +948,27 @@ func TestApply_UUID(t *testing.T) {
 func TestTechnology_MaskCharOverride(t *testing.T) {
 	t.Parallel()
 	m := mask.New(mask.WithMaskChar('X'))
-	cases := []struct{ rule, in, want string }{
-		{"ipv4_address", "192.168.1.42", "192.168.X.X"},
-		{"ipv6_address", "fe80::1", "fe80::XXXX"},
-		{"mac_address", "AA:BB:CC:DD:EE:FF", "AA:BB:CC:XX:XX:XX"},
-		{"hostname", "web-01.prod.example.com", "web-01.XXXX.XXXXXXX.XXX"},
-		{"url", "https://example.com/users/42?token=abc", "https://example.com/XXXXX/XX?token=XXXX"},
-		{"url_credentials", "https://admin:s3cret@db.example.com/mydb", "https://XXXX:XXXX@db.example.com/mydb"},
-		{"api_key", "AKIAIOSFODNN7EXAMPLE", "AKIAXXXXXXXXXXXXMPLE"},
+	cases := []struct{ name, rule, in, want string }{
+		{"ipv4_address", "ipv4_address", "192.168.1.42", "192.168.X.X"},
+		{"ipv6_address", "ipv6_address", "fe80::1", "fe80::XXXX"},
+		{"mac_address_colon", "mac_address", "AA:BB:CC:DD:EE:FF", "AA:BB:CC:XX:XX:XX"},
+		{"mac_address_dotted", "mac_address", "aabb.ccdd.eeff", "aabb.ccXX.XXXX"},
+		{"hostname", "hostname", "web-01.prod.example.com", "web-01.XXXX.XXXXXXX.XXX"},
+		{"url", "url", "https://example.com/users/42?token=abc", "https://example.com/XXXXX/XX?token=XXXX"},
+		{"url_credentials", "url_credentials", "https://admin:s3cret@db.example.com/mydb", "https://XXXX:XXXX@db.example.com/mydb"},
+		{"api_key", "api_key", "AKIAIOSFODNN7EXAMPLE", "AKIAXXXXXXXXXXXXMPLE"},
 		// JWT: trailing dot is a literal format token, NOT the mask
 		// character — stays as `.` regardless of WithMaskChar.
-		{"jwt_token", "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.sig", "eyJhXXXX.XXXX.XXXX."},
+		{"jwt_token", "jwt_token", "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.sig", "eyJhXXXX.XXXX.XXXX."},
 		// Bearer: trailing `...` is a literal elision marker, NOT the
 		// mask character — stays as literal `...` regardless.
-		{"bearer_token", "Bearer abc123def456", "Bearer abc123XXXX..."},
-		{"connection_string", "postgresql://admin:s3cret@db.example.com:5432/myapp", "postgresql://XXXX:XXXX@db.example.com:5432/myapp"},
-		{"database_dsn", "user:password@tcp(localhost:3306)/dbname", "XXXX:XXXX@tcp(localhost:3306)/dbname"},
-		{"uuid", "550e8400-e29b-41d4-a716-446655440000", "550e8400-XXXX-XXXX-XXXX-XXXXXXXX0000"},
+		{"bearer_token", "bearer_token", "Bearer abc123def456", "Bearer abc123XXXX..."},
+		{"connection_string", "connection_string", "postgresql://admin:s3cret@db.example.com:5432/myapp", "postgresql://XXXX:XXXX@db.example.com:5432/myapp"},
+		{"database_dsn", "database_dsn", "user:password@tcp(localhost:3306)/dbname", "XXXX:XXXX@tcp(localhost:3306)/dbname"},
+		{"uuid", "uuid", "550e8400-e29b-41d4-a716-446655440000", "550e8400-XXXX-XXXX-XXXX-XXXXXXXX0000"},
 	}
 	for _, tc := range cases {
-		t.Run(tc.rule, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			assert.Equal(t, tc.want, m.Apply(tc.rule, tc.in))
 		})
 	}
